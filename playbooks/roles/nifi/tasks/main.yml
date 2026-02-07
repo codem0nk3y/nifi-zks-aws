@@ -3,16 +3,21 @@
 # Requires: nifi_version, s3_bucket, aws_region, lb_dns, web_port, ansible_nodename, node_id.
 # Depends on: certificates role (node.p12, trust.jks), common (nifi_secret, dirs).
 
+- name: Set local download filenames from S3 keys
+  ansible.builtin.set_fact:
+    nifi_download_file: "{{ nifi_download_key | regex_replace('.*/', '') }}"
+    toolkit_download_file: "{{ toolkit_download_key | regex_replace('.*/', '') }}"
+
 - name: Check if NiFi archive exists
   ansible.builtin.stat:
-    path: /opt/nifi-downloads/nifi.tar.gz
+    path: "/opt/nifi-downloads/{{ nifi_download_file }}"
   register: nifi_downloaded
 
 - name: Download NiFi from S3
   community.aws.aws_s3:
     bucket: "{{ s3_bucket }}"
-    object: "nifi/downloads/nifi.tar.gz"
-    dest: /opt/nifi-downloads/nifi.tar.gz
+    object: "{{ nifi_download_key }}"
+    dest: "/opt/nifi-downloads/{{ nifi_download_file }}"
     mode: get
     region: "{{ aws_region }}"
   become_user: nifi
@@ -24,14 +29,14 @@
 
 - name: Check if toolkit archive exists
   ansible.builtin.stat:
-    path: /opt/nifi-downloads/nifi-toolkit.tar.gz
+    path: "/opt/nifi-downloads/{{ toolkit_download_file }}"
   register: toolkit_downloaded
 
 - name: Download toolkit from S3
   community.aws.aws_s3:
     bucket: "{{ s3_bucket }}"
-    object: "nifi/downloads/nifi-toolkit.tar.gz"
-    dest: /opt/nifi-downloads/nifi-toolkit.tar.gz
+    object: "{{ toolkit_download_key }}"
+    dest: "/opt/nifi-downloads/{{ toolkit_download_file }}"
     mode: get
     region: "{{ aws_region }}"
   become_user: nifi
@@ -48,7 +53,7 @@
 
 - name: Unarchive NiFi
   ansible.builtin.unarchive:
-    src: /opt/nifi-downloads/nifi.tar.gz
+    src: "/opt/nifi-downloads/{{ nifi_download_file }}"
     dest: /opt
     remote_src: true
     owner: nifi
@@ -79,7 +84,7 @@
 
 - name: Unarchive toolkit
   ansible.builtin.unarchive:
-    src: /opt/nifi-downloads/nifi-toolkit.tar.gz
+    src: "/opt/nifi-downloads/{{ toolkit_download_file }}"
     dest: /opt
     remote_src: true
     owner: nifi

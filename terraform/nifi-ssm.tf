@@ -80,7 +80,7 @@ DOC
 locals {
   s3_evolved_prefix = "https://s3.${var.aws_region}.amazonaws.com/${aws_s3_bucket.tf-nifi-bucket.id}/nifi/evolved"
   zk_target_names   = ["zk1.${var.name_prefix}${random_string.tf-nifi-random.result}.internal", "zk2.${var.name_prefix}${random_string.tf-nifi-random.result}.internal", "zk3.${var.name_prefix}${random_string.tf-nifi-random.result}.internal"]
-  master_extra_vars = "SSM=True name_prefix=${var.name_prefix} name_suffix=${random_string.tf-nifi-random.result} aws_region=${var.aws_region} s3_bucket=${aws_s3_bucket.tf-nifi-bucket.id} kms_key_id=${aws_kms_key.tf-nifi-kmscmk-s3.key_id} lb_dns=${aws_lb.tf-nifi-node-nlb.dns_name} web_port=${var.web_port} zk_version=${var.zk_version} nifi_version=${var.nifi_version} enable_zk1=${var.enable_zk1} enable_zk2=${var.enable_zk2} enable_zk3=${var.enable_zk3}"
+  master_extra_vars = "SSM=True name_prefix=${var.name_prefix} name_suffix=${random_string.tf-nifi-random.result} aws_region=${var.aws_region} s3_bucket=${aws_s3_bucket.tf-nifi-bucket.id} kms_key_id=${aws_kms_key.tf-nifi-kmscmk-s3.key_id} lb_dns=${aws_lb.tf-nifi-node-nlb.dns_name} web_port=${var.web_port} zk_version=${var.zk_version} nifi_version=${var.nifi_version} nifi_download_key=${var.nifi_download_key} toolkit_download_key=${var.toolkit_download_key} enable_zk1=${var.enable_zk1} enable_zk2=${var.enable_zk2} enable_zk3=${var.enable_zk3}"
   cert_extra_vars   = "SSM=True name_prefix=${var.name_prefix} name_suffix=${random_string.tf-nifi-random.result} aws_region=${var.aws_region} s3_bucket=${aws_s3_bucket.tf-nifi-bucket.id} kms_key_id=${aws_kms_key.tf-nifi-kmscmk-s3.key_id} lb_dns=${aws_lb.tf-nifi-node-nlb.dns_name} web_port=${var.web_port}"
 }
 

@@ -7,18 +7,22 @@
     path: /opt/nifi
   register: nifi_link
 
+- name: Set local NiFi download filename (maintenance)
+  ansible.builtin.set_fact:
+    nifi_download_file: "{{ nifi_download_key | regex_replace('.*/', '') }}"
+
 - name: Ensure NiFi version present (download from S3 if missing)
   block:
     - name: Check if NiFi archive exists
       ansible.builtin.stat:
-        path: /opt/nifi-downloads/nifi.tar.gz
+        path: "/opt/nifi-downloads/{{ nifi_download_file }}"
       register: nifi_dl
 
     - name: Download NiFi from S3
       community.aws.aws_s3:
         bucket: "{{ s3_bucket }}"
-        object: "nifi/downloads/nifi.tar.gz"
-        dest: /opt/nifi-downloads/nifi.tar.gz
+        object: "{{ nifi_download_key }}"
+        dest: "/opt/nifi-downloads/{{ nifi_download_file }}"
         mode: get
         region: "{{ aws_region }}"
       become_user: nifi
@@ -26,7 +30,7 @@
 
     - name: Unarchive NiFi if version dir missing
       ansible.builtin.unarchive:
-        src: /opt/nifi-downloads/nifi.tar.gz
+        src: "/opt/nifi-downloads/{{ nifi_download_file }}"
         dest: /opt
         remote_src: true
         owner: nifi

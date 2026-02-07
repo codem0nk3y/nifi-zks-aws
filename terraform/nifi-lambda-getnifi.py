@@ -7,7 +7,11 @@ import urllib3
 def lambda_handler(event, context):
     s3 = boto3.resource('s3')
     http = urllib3.PoolManager()
-    urls = {'nifi/downloads/zookeeper.tar.gz': os.environ['ZKURL'], 'nifi/downloads/nifi.tar.gz': os.environ['NIFIURL'], 'nifi/downloads/nifi-toolkit.tar.gz': os.environ['TOOLKITURL']}
+    urls = {
+        'nifi/downloads/zookeeper.tar.gz': os.environ['ZKURL'],
+        os.environ.get('NIFI_OBJECT_KEY', 'nifi/downloads/nifi.tar.gz'): os.environ['NIFIURL'],
+        os.environ.get('TOOLKIT_OBJECT_KEY', 'nifi/downloads/nifi-toolkit.tar.gz'): os.environ['TOOLKITURL'],
+    }
 
     for key in urls:
         s3_object = list(s3.Bucket(os.environ['BUCKET']).objects.filter(Prefix=key))

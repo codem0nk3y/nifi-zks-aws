@@ -1,0 +1,4 @@
+---
+# S3 object keys for NiFi/toolkit (override via ExtraVariables for .zip builds, e.g. 2.x)
+nifi_download_key: "nifi/downloads/nifi.tar.gz"
+toolkit_download_key: "nifi/downloads/nifi-toolkit.tar.gz"

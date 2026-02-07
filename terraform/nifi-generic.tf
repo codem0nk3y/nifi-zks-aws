@@ -68,9 +68,12 @@ variable "aws_default_tags" {
   default = {}
 }
 
-variable "zk_url" { type = string }
-variable "nifi_url" { type = string }
+variable "zk_url"    { type = string }
+variable "nifi_url"  { type = string }
 variable "toolkit_url" { type = string }
+# S3 object keys for Lambda uploads (defaults for .tar.gz; use .zip keys for NiFi 1.28+ / 2.x)
+variable "nifi_download_key"   { type = string; default = "nifi/downloads/nifi.tar.gz" }
+variable "toolkit_download_key" { type = string; default = "nifi/downloads/nifi-toolkit.tar.gz" }
 
 variable "tcp_service_ports"   { type = list(any); default = [] }
 variable "udp_service_ports"   { type = list(any); default = [] }

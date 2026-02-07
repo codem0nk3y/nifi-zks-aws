@@ -16,12 +16,14 @@ resource "aws_lambda_function" "tf-nifi-lambda-getnifi-function" {
   timeout          = 900
   environment {
     variables = {
-      ZKURL      = var.zk_url
-      NIFIURL    = var.nifi_url
-      TOOLKITURL = var.toolkit_url
-      BUCKET     = aws_s3_bucket.tf-nifi-bucket.id
-      REGION     = var.aws_region
-      KEY        = aws_kms_key.tf-nifi-kmscmk-s3.arn
+      ZKURL            = var.zk_url
+      NIFIURL          = var.nifi_url
+      TOOLKITURL       = var.toolkit_url
+      NIFI_OBJECT_KEY  = var.nifi_download_key
+      TOOLKIT_OBJECT_KEY = var.toolkit_download_key
+      BUCKET           = aws_s3_bucket.tf-nifi-bucket.id
+      REGION           = var.aws_region
+      KEY              = aws_kms_key.tf-nifi-kmscmk-s3.arn
     }
   }
   depends_on = [aws_cloudwatch_log_group.tf-nifi-cloudwatch-log-group-lambda-getnifi]
