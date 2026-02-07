@@ -1,0 +1,14 @@
+---
+# Master installation: run on each of the 3 nodes on instance creation.
+# Order: common (packages, user, dirs, secret, CloudWatch, Route53) -> certificates -> zookeeper -> nifi.
+# All variables passed via SSM ExtraVariables (name_prefix, name_suffix, aws_region, s3_bucket, kms_key_id, lb_dns, web_port, zk_version, nifi_version, enable_zk1, enable_zk2, enable_zk3).
+
+- name: Master install (3-node NiFi + ZK)
+  hosts: localhost
+  become: true
+  gather_facts: true
+  roles:
+    - role: common
+    - role: certificates
+    - role: zookeeper
+    - role: nifi

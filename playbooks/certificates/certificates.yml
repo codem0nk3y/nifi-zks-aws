@@ -1,0 +1,11 @@
+---
+# Certificate generation/renewal. Run standalone (schedule or on-demand) or invoked from master.
+# Requires: common role vars (name_prefix, name_suffix, aws_region, s3_bucket, lb_dns); nifi_secret from SSM (run common or pass lookup).
+
+- name: Ensure certificates (CA/admin from S3, node cert generated)
+  hosts: localhost
+  become: true
+  gather_facts: true
+  roles:
+    - role: common
+    - role: certificates

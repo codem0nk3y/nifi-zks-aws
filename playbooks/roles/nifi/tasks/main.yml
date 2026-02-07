@@ -1,0 +1,196 @@
+---
+# NiFi: download from S3, install, configure, systemd, admin-operate.
+# Requires: nifi_version, s3_bucket, aws_region, lb_dns, web_port, ansible_nodename, node_id.
+# Depends on: certificates role (node.p12, trust.jks), common (nifi_secret, dirs).
+
+- name: Check if NiFi archive exists
+  ansible.builtin.stat:
+    path: /opt/nifi-downloads/nifi.tar.gz
+  register: nifi_downloaded
+
+- name: Download NiFi from S3
+  community.aws.aws_s3:
+    bucket: "{{ s3_bucket }}"
+    object: "nifi/downloads/nifi.tar.gz"
+    dest: /opt/nifi-downloads/nifi.tar.gz
+    mode: get
+    region: "{{ aws_region }}"
+  become_user: nifi
+  when: not nifi_downloaded.stat.exists
+  retries: 900
+  delay: 2
+  register: nifi_from_s3
+  until: nifi_from_s3 is not failed
+
+- name: Check if toolkit archive exists
+  ansible.builtin.stat:
+    path: /opt/nifi-downloads/nifi-toolkit.tar.gz
+  register: toolkit_downloaded
+
+- name: Download toolkit from S3
+  community.aws.aws_s3:
+    bucket: "{{ s3_bucket }}"
+    object: "nifi/downloads/nifi-toolkit.tar.gz"
+    dest: /opt/nifi-downloads/nifi-toolkit.tar.gz
+    mode: get
+    region: "{{ aws_region }}"
+  become_user: nifi
+  when: not toolkit_downloaded.stat.exists
+  retries: 300
+  delay: 2
+  register: toolkit_from_s3
+  until: toolkit_from_s3 is not failed
+
+- name: Check if NiFi extracted
+  ansible.builtin.stat:
+    path: "/opt/nifi-{{ nifi_version }}/LICENSE"
+  register: nifi_unarchived
+
+- name: Unarchive NiFi
+  ansible.builtin.unarchive:
+    src: /opt/nifi-downloads/nifi.tar.gz
+    dest: /opt
+    remote_src: true
+    owner: nifi
+    group: nifi
+  when: not nifi_unarchived.stat.exists
+
+- name: Set ownership of NiFi directory
+  ansible.builtin.file:
+    path: "/opt/nifi-{{ nifi_version }}"
+    state: directory
+    recurse: true
+    owner: nifi
+    group: nifi
+
+- name: Link /opt/nifi to versioned dir
+  ansible.builtin.file:
+    src: "/opt/nifi-{{ nifi_version }}"
+    path: /opt/nifi
+    state: link
+    mode: "0755"
+    owner: nifi
+    group: nifi
+
+- name: Check if toolkit extracted
+  ansible.builtin.stat:
+    path: "/opt/nifi-toolkit-{{ nifi_version }}/LICENSE"
+  register: toolkit_unarchived
+
+- name: Unarchive toolkit
+  ansible.builtin.unarchive:
+    src: /opt/nifi-downloads/nifi-toolkit.tar.gz
+    dest: /opt
+    remote_src: true
+    owner: nifi
+    group: nifi
+  when: not toolkit_unarchived.stat.exists
+
+- name: Set ownership of toolkit directory
+  ansible.builtin.file:
+    path: "/opt/nifi-toolkit-{{ nifi_version }}"
+    state: directory
+    recurse: true
+    owner: nifi
+    group: nifi
+
+- name: Link /opt/nifi-toolkit to versioned dir
+  ansible.builtin.file:
+    src: "/opt/nifi-toolkit-{{ nifi_version }}"
+    path: /opt/nifi-toolkit
+    state: link
+    mode: "0755"
+    owner: nifi
+    group: nifi
+
+- name: Deploy authorizers.xml
+  ansible.builtin.template:
+    src: authorizers.xml.j2
+    dest: /opt/nifi/conf/authorizers.xml
+    owner: nifi
+    group: nifi
+    mode: "0640"
+
+- name: Deploy bootstrap.conf
+  ansible.builtin.template:
+    src: bootstrap.conf.j2
+    dest: /opt/nifi/conf/bootstrap.conf
+    owner: nifi
+    group: nifi
+    mode: "0640"
+  register: nifi_bootstrap_conf_file
+
+- name: Deploy nifi.properties
+  ansible.builtin.template:
+    src: nifi.properties.j2
+    dest: /opt/nifi/conf/nifi.properties
+    owner: nifi
+    group: nifi
+    mode: "0640"
+  register: nifi_properties_file
+  no_log: true
+
+- name: Deploy logback.xml
+  ansible.builtin.copy:
+    src: logback.xml
+    dest: /opt/nifi/conf/logback.xml
+    owner: nifi
+    group: nifi
+    mode: "0640"
+  register: nifi_log_file
+
+- name: Set ZK connect string in state-management.xml
+  ansible.builtin.lineinfile:
+    path: /opt/nifi/conf/state-management.xml
+    regexp: '        <property name="Connect String">.*</property>'
+    line: '        <property name="Connect String">{{ lb_dns }}:2173</property>'
+
+- name: Deploy nifi.service and nifi.timer
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0640"
+  loop:
+    - nifi.service
+    - nifi.timer
+
+- name: Deploy admin-operate script
+  ansible.builtin.template:
+    src: admin-operate.j2
+    dest: /usr/local/bin/admin-operate
+    owner: nifi
+    group: nifi
+    mode: "0550"
+
+- name: Deploy scale-down script
+  ansible.builtin.copy:
+    src: scale-down
+    dest: /usr/local/bin/scale-down
+    owner: nifi
+    group: nifi
+    mode: "0550"
+
+- name: Stepped sleep to stagger NiFi restarts
+  ansible.builtin.pause:
+    minutes: "{{ (node_id | int) - 1 }}"
+  when: nifi_properties_file.changed or nifi_log_file.changed or nifi_bootstrap_conf_file.changed
+
+- name: Start and enable NiFi service and timer
+  ansible.builtin.systemd:
+    name: "nifi.{{ item }}"
+    state: "{% if nifi_properties_file.changed or nifi_log_file.changed or nifi_bootstrap_conf_file.changed %}restarted{% else %}started{% endif %}"
+    enabled: true
+    daemon_reload: true
+  loop:
+    - service
+    - timer
+
+- name: Run admin-operate to set up NiFi policies
+  ansible.builtin.shell: /usr/local/bin/admin-operate
+  become_user: nifi
+  retries: 120
+  delay: 5
+  register: admin_operate
+  until: admin_operate is not failed

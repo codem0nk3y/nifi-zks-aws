@@ -1,0 +1,182 @@
+---
+# Common: packages, nifi user, dirs, CloudWatch, Route53, bucket/kms/secret from SSM.
+# Requires: name_prefix, name_suffix, aws_region, s3_bucket, kms_key_id, lb_dns (for zk connection string).
+# Optional: enable_zk1, enable_zk2, enable_zk3 (default 1 for 3-node cluster).
+
+- name: Set zookeeper connection string
+  ansible.builtin.set_fact:
+    zookeeper_nodes: "{{ lb_dns }}:2173"
+
+- name: Fetch node_id from instance user_data file
+  ansible.builtin.slurp:
+    src: /opt/node_id
+  register: node_id_slurp
+
+- name: Set node_id
+  ansible.builtin.set_fact:
+    node_id: "{{ node_id_slurp.content | b64decode | trim }}"
+
+- name: Set host in hosts
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    line: "{{ ansible_default_ipv4.address }} zk{{ node_id }} {{ ansible_nodename }}"
+    state: present
+
+- name: Install base packages
+  ansible.builtin.package:
+    name: "{{ packages }}"
+    state: present
+  vars:
+    packages:
+      - default-jre
+      - jq
+      - python3-pip
+      - unzip
+  retries: 60
+  delay: 3
+  register: install_packages
+  until: install_packages is not failed
+
+- name: Install ARM build packages
+  ansible.builtin.package:
+    name: "{{ packages }}"
+    state: present
+  vars:
+    packages:
+      - cmake
+      - default-jdk
+      - git
+  retries: 60
+  delay: 3
+  when: ansible_architecture == "aarch64"
+
+- name: Ensure nifi user exists
+  ansible.builtin.user:
+    name: nifi
+    comment: Apache NiFi Service Account
+
+- name: Install Python dependencies for Ansible
+  ansible.builtin.pip:
+    executable: /usr/bin/pip3
+    name: "{{ packages }}"
+  vars:
+    packages:
+      - awscli
+      - boto
+      - boto3
+      - botocore
+      - cryptography
+      - pyOpenSSL
+
+- name: Get NiFi secret from SSM
+  ansible.builtin.set_fact:
+    nifi_secret: "{{ lookup('aws_ssm', name_prefix + '-nifi-secret-' + name_suffix, decrypt=true, region=aws_region) }}"
+  no_log: true
+
+- name: Remove stale nifi_secret file
+  ansible.builtin.file:
+    state: absent
+    path: /opt/nifi-conf/nifi_secret
+
+- name: Ensure CloudWatch user exists
+  ansible.builtin.user:
+    name: cloudwatch
+    comment: AWS CloudWatch Agent Service Account
+    groups: adm,nifi
+    append: true
+
+- name: Download CloudWatch agent
+  ansible.builtin.get_url:
+    url: "https://s3.amazonaws.com/amazoncloudwatch-agent/ubuntu/{% if ansible_architecture == 'x86_64' %}amd64{% elif ansible_architecture == 'aarch64' %}arm64{% endif %}/latest/amazon-cloudwatch-agent.deb"
+    dest: /opt/amazon-cloudwatch-agent.deb
+
+- name: Install CloudWatch agent
+  ansible.builtin.apt:
+    deb: /opt/amazon-cloudwatch-agent.deb
+    state: present
+
+- name: Ensure CloudWatch config directory exists
+  ansible.builtin.file:
+    path: /opt/aws/amazon-cloudwatch-agent/etc
+    state: directory
+    mode: "0755"
+    owner: cloudwatch
+    group: cloudwatch
+
+- name: Deploy CloudWatch agent config
+  ansible.builtin.template:
+    src: amazon-cloudwatch-agent.json
+    dest: /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json
+    owner: cloudwatch
+    group: cloudwatch
+    mode: "0440"
+
+- name: Load CloudWatch agent configuration
+  ansible.builtin.shell: |
+    /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -c file:/opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json -s
+  args:
+    creates: /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json
+
+- name: Update Route53 record for this node
+  community.aws.route53:
+    state: present
+    overwrite: true
+    zone: "{{ name_prefix }}{{ name_suffix }}.internal"
+    record: "zk{{ node_id }}.{{ name_prefix }}{{ name_suffix }}.internal"
+    type: A
+    ttl: 600
+    value: "{{ ansible_default_ipv4.address }}"
+    private_zone: true
+    wait: true
+  retries: 30
+  delay: 2
+  register: route53_record
+  until: route53_record is not failed
+
+- name: Ensure NiFi management directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: nifi
+    group: nifi
+    mode: "0750"
+  loop:
+    - /opt/nifi-certificates
+    - /opt/nifi-conf
+    - /opt/nifi-downloads
+    - /opt/nifi-certificates/ca
+    - /opt/nifi-certificates/admin
+    - /opt/nifi-certificates/{{ ansible_nodename }}
+
+- name: Write NiFi secret file
+  ansible.builtin.copy:
+    content: "{{ nifi_secret }}\n"
+    dest: /opt/nifi-conf/nifi_secret
+    owner: nifi
+    group: nifi
+    mode: "0400"
+  no_log: true
+
+- name: Remove previous bucket/kms-key-id files
+  ansible.builtin.file:
+    path: /opt/nifi-conf/{{ item }}
+    state: absent
+  loop:
+    - bucket
+    - kms-key-id
+
+- name: Write bucket path
+  ansible.builtin.copy:
+    content: "{{ s3_bucket }}\n"
+    dest: /opt/nifi-conf/bucket
+    owner: nifi
+    group: nifi
+    mode: "0640"
+
+- name: Write KMS key id
+  ansible.builtin.copy:
+    content: "{{ kms_key_id }}\n"
+    dest: /opt/nifi-conf/kms-key-id
+    owner: nifi
+    group: nifi
+    mode: "0640"

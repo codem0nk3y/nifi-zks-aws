@@ -1,0 +1,28 @@
+---
+# Node (EC2) maintenance: OS patching only. Run ONE node at a time (rolling).
+# Do not run in parallel across nodes; reboots take ZK+NiFi down on that node.
+
+- name: Node OS maintenance (rolling only)
+  hosts: localhost
+  become: true
+  gather_facts: true
+  tasks:
+    - name: Update package cache
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Apply security upgrades (non-interactive)
+      ansible.builtin.apt:
+        upgrade: safe
+        update_cache: true
+        debian_frontend: noninteractive
+
+    - name: Reboot if required (kernel/critical updates)
+      ansible.builtin.reboot:
+        msg: "Node maintenance reboot"
+        connect_timeout: 5
+        reboot_timeout: 600
+        pre_reboot_delay: 30
+        post_reboot_delay: 120
+      when: ansible_facts.get('reboot_required', false) | default(false)

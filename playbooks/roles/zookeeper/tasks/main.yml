@@ -1,0 +1,103 @@
+---
+# ZooKeeper: download from S3, install, configure, systemd.
+# Requires: zk_version, s3_bucket, aws_region, node_id, name_prefix, name_suffix.
+# Optional: enable_zk1, enable_zk2, enable_zk3 (default 1 for 3-node).
+
+- name: Check if ZooKeeper archive exists
+  ansible.builtin.stat:
+    path: /opt/nifi-downloads/zookeeper.tar.gz
+  register: zk_downloaded
+
+- name: Download ZooKeeper from S3
+  community.aws.aws_s3:
+    bucket: "{{ s3_bucket }}"
+    object: "nifi/downloads/zookeeper.tar.gz"
+    dest: /opt/nifi-downloads/zookeeper.tar.gz
+    mode: get
+    region: "{{ aws_region }}"
+  become_user: nifi
+  when: not zk_downloaded.stat.exists
+  retries: 300
+  delay: 2
+  register: zk_from_s3
+  until: zk_from_s3 is not failed
+
+- name: Check if ZooKeeper extracted
+  ansible.builtin.stat:
+    path: "/opt/apache-zookeeper-{{ zk_version }}-bin/LICENSE.txt"
+  register: zk_unarchived
+
+- name: Unarchive ZooKeeper
+  ansible.builtin.unarchive:
+    src: /opt/nifi-downloads/zookeeper.tar.gz
+    dest: /opt
+    remote_src: true
+    owner: nifi
+    group: nifi
+  when: not zk_unarchived.stat.exists
+
+- name: Set ownership of ZooKeeper directory
+  ansible.builtin.file:
+    path: "/opt/apache-zookeeper-{{ zk_version }}-bin"
+    state: directory
+    recurse: true
+    owner: nifi
+    group: nifi
+
+- name: Link /opt/zookeeper to versioned dir
+  ansible.builtin.file:
+    src: "/opt/apache-zookeeper-{{ zk_version }}-bin"
+    path: /opt/zookeeper
+    state: link
+    mode: "0755"
+    owner: nifi
+    group: nifi
+
+- name: Ensure ZooKeeper data directory exists
+  ansible.builtin.file:
+    path: /opt/zookeeper/data
+    state: directory
+    mode: "0755"
+    owner: nifi
+    group: nifi
+
+- name: Deploy ZooKeeper myid
+  ansible.builtin.template:
+    src: myid.j2
+    dest: /opt/zookeeper/data/myid
+    owner: nifi
+    group: nifi
+    mode: "0444"
+
+- name: Deploy zoo.cfg
+  ansible.builtin.template:
+    src: zoo.cfg.j2
+    dest: /opt/zookeeper/conf/zoo.cfg
+    owner: nifi
+    group: nifi
+    mode: "0640"
+  register: zk_conf_file
+
+- name: Deploy ZooKeeper log4j
+  ansible.builtin.template:
+    src: zklog4j.properties.j2
+    dest: /opt/zookeeper/conf/log4j.properties
+    owner: nifi
+    group: nifi
+    mode: "0640"
+  register: zk_log_file
+
+- name: Deploy ZooKeeper systemd unit
+  ansible.builtin.copy:
+    src: zookeeper.service
+    dest: /etc/systemd/system/zookeeper.service
+    mode: "0444"
+    owner: root
+    group: root
+
+- name: Start and enable ZooKeeper
+  ansible.builtin.systemd:
+    name: zookeeper
+    state: "{% if zk_conf_file.changed or zk_log_file.changed %}restarted{% else %}started{% endif %}"
+    enabled: true
+    daemon_reload: true

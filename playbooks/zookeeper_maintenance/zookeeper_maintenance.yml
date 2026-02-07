@@ -1,0 +1,15 @@
+---
+# ZooKeeper software maintenance: restart ZooKeeper (e.g. after config change or for patch).
+# MUST run one node at a time (quorum: at most 1 ZK node down). Orchestrator must wait for ZK healthy between nodes.
+# For version upgrade, ensure new zk_version is in S3 and pass via ExtraVariables; then run master or extend this playbook.
+
+- name: ZooKeeper maintenance (restart)
+  hosts: localhost
+  become: true
+  gather_facts: true
+  tasks:
+    - name: Restart ZooKeeper
+      ansible.builtin.systemd:
+        name: zookeeper
+        state: restarted
+        daemon_reload: true

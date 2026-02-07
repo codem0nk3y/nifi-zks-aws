@@ -1,0 +1,152 @@
+---
+# Certificates: CA and admin from S3 (Lambda); node cert generated locally if missing.
+# Requires: nifi_secret (from common), s3_bucket, aws_region, lb_dns, ansible_nodename.
+
+- name: Check if CA exists
+  ansible.builtin.stat:
+    path: /opt/nifi-certificates/ca/ca.pem
+  register: ca_cert
+
+- name: Get CA from S3
+  community.aws.aws_s3:
+    bucket: "{{ s3_bucket }}"
+    object: "nifi/certificates/ca/{{ item }}"
+    dest: "/opt/nifi-certificates/ca/{{ item }}"
+    mode: get
+    region: "{{ aws_region }}"
+  loop:
+    - ca.pem
+    - ca.key
+  become_user: nifi
+  when: not ca_cert.stat.exists
+  retries: 900
+  delay: 2
+  register: ca_from_s3
+  until: ca_from_s3 is not failed
+
+- name: Check if admin cert exists
+  ansible.builtin.stat:
+    path: /opt/nifi-certificates/admin/keystore.p12
+  register: admin_cert
+
+- name: Get admin cert from S3
+  community.aws.aws_s3:
+    bucket: "{{ s3_bucket }}"
+    object: "nifi/certificates/admin/{{ item }}"
+    dest: "/opt/nifi-certificates/admin/{{ item }}"
+    mode: get
+    region: "{{ aws_region }}"
+  loop:
+    - keystore.p12
+    - private_key.key
+    - admin_cert.pem
+  become_user: nifi
+  when: not admin_cert.stat.exists
+  retries: 900
+  delay: 2
+  register: admin_from_s3
+  until: admin_from_s3 is not failed
+
+- name: Deploy admin cli.properties
+  ansible.builtin.template:
+    src: cli.properties.j2
+    dest: /opt/nifi-certificates/admin/cli.properties
+    owner: nifi
+    group: nifi
+    mode: "0640"
+  no_log: true
+
+- name: Check if node keystore exists
+  ansible.builtin.stat:
+    path: /opt/nifi-certificates/{{ ansible_nodename }}/node.p12
+  register: node_cert
+
+- name: Generate node private key
+  community.crypto.openssl_privatekey:
+    path: /opt/nifi-certificates/{{ ansible_nodename }}/node.key
+    owner: nifi
+    group: nifi
+    type: RSA
+    cipher: auto
+    passphrase: "{{ nifi_secret }}"
+    select_crypto_backend: cryptography
+  when: not node_cert.stat.exists
+  no_log: true
+
+- name: Generate node CSR
+  community.crypto.openssl_csr:
+    path: /opt/nifi-certificates/{{ ansible_nodename }}/node.csr
+    owner: nifi
+    group: nifi
+    privatekey_path: /opt/nifi-certificates/{{ ansible_nodename }}/node.key
+    privatekey_passphrase: "{{ nifi_secret }}"
+    common_name: "{{ ansible_nodename }}"
+    organizational_unit_name: "NIFI"
+    subject_alt_name: "DNS:{{ lb_dns }},DNS:{{ ansible_nodename }}"
+    select_crypto_backend: cryptography
+    key_usage:
+      - digitalSignature
+      - nonRepudiation
+      - keyEncipherment
+      - dataEncipherment
+      - keyAgreement
+    extended_key_usage:
+      - serverAuth
+      - clientAuth
+  when: not node_cert.stat.exists
+  no_log: true
+
+- name: Sign node certificate with CA
+  community.crypto.x509_certificate:
+    path: /opt/nifi-certificates/{{ ansible_nodename }}/node.pem
+    owner: nifi
+    group: nifi
+    csr_path: /opt/nifi-certificates/{{ ansible_nodename }}/node.csr
+    ownca_path: /opt/nifi-certificates/ca/ca.pem
+    ownca_privatekey_path: /opt/nifi-certificates/ca/ca.key
+    ownca_privatekey_passphrase: "{{ nifi_secret }}"
+    provider: ownca
+    select_crypto_backend: cryptography
+  when: not node_cert.stat.exists
+  no_log: true
+
+- name: Export node PKCS12 keystore
+  community.crypto.openssl_pkcs12:
+    action: export
+    path: /opt/nifi-certificates/{{ ansible_nodename }}/node.p12
+    owner: nifi
+    group: nifi
+    friendly_name: "{{ ansible_nodename }}"
+    privatekey_path: /opt/nifi-certificates/{{ ansible_nodename }}/node.key
+    privatekey_passphrase: "{{ nifi_secret }}"
+    certificate_path: /opt/nifi-certificates/{{ ansible_nodename }}/node.pem
+    passphrase: "{{ nifi_secret }}"
+  when: not node_cert.stat.exists
+  no_log: true
+
+- name: Create empty truststore
+  ansible.builtin.shell: |
+    keytool -genkeypair -alias none -storepass "{{ nifi_secret }}" -keypass "{{ nifi_secret }}" -keystore /opt/nifi-certificates/ca/trust.jks -dname "CN=none"
+    keytool -delete -alias none -storepass "{{ nifi_secret }}" -keystore /opt/nifi-certificates/ca/trust.jks
+  become_user: nifi
+  when: not node_cert.stat.exists
+  no_log: true
+
+- name: Add CA to truststore
+  community.general.java_cert:
+    cert_alias: "NIFICA"
+    cert_path: /opt/nifi-certificates/ca/ca.pem
+    keystore_path: /opt/nifi-certificates/ca/trust.jks
+    keystore_pass: "{{ nifi_secret }}"
+    trust_cacert: true
+  when: not node_cert.stat.exists
+  no_log: true
+
+- name: Symlink node cert dir to /opt/nifi-certificates/node
+  ansible.builtin.file:
+    src: /opt/nifi-certificates/{{ ansible_nodename }}
+    path: /opt/nifi-certificates/node
+    state: link
+    mode: "0755"
+    owner: nifi
+    group: nifi

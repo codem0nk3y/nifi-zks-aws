@@ -1,0 +1,19 @@
+java=java
+run.as=nifi
+lib.dir=./lib
+conf.dir=./conf
+graceful.shutdown.seconds=20
+java.arg.1=-Dorg.apache.jasper.compiler.disablejsr199=true
+java.arg.2=-Xms{{ (( ansible_memtotal_mb - 1024 ) / 2 ) | int }}m
+java.arg.3=-Xmx{{ ( ansible_memtotal_mb - 1024 ) | int }}m
+java.arg.4=-Djava.net.preferIPv4Stack=true
+java.arg.5=-Dsun.net.http.allowRestrictedHeaders=true
+java.arg.6=-Djava.protocol.handler.pkgs=sun.net.www.protocol
+java.arg.14=-Djava.awt.headless=true
+nifi.bootstrap.sensitive.key=
+java.arg.15=-Djava.security.egd=file:/dev/urandom
+java.arg.16=-Djavax.security.auth.useSubjectCredsOnly=true
+java.arg.17=-Dzookeeper.admin.enableServer=false
+notification.services.file=./conf/bootstrap-notification-services.xml
+notification.max.attempts=5
+java.arg.curator.supress.excessive.logs=-Dcurator-log-only-first-connection-issue-as-error-level=true

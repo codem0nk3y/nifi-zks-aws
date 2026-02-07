@@ -1,0 +1,52 @@
+---
+# NiFi maintenance: ensure version (download if new), redeploy config, restart.
+# Call with nifi_version (and other vars). Set nifi_maintenance_restart: true to restart.
+
+- name: Check current NiFi version link
+  ansible.builtin.stat:
+    path: /opt/nifi
+  register: nifi_link
+
+- name: Ensure NiFi version present (download from S3 if missing)
+  block:
+    - name: Check if NiFi archive exists
+      ansible.builtin.stat:
+        path: /opt/nifi-downloads/nifi.tar.gz
+      register: nifi_dl
+
+    - name: Download NiFi from S3
+      community.aws.aws_s3:
+        bucket: "{{ s3_bucket }}"
+        object: "nifi/downloads/nifi.tar.gz"
+        dest: /opt/nifi-downloads/nifi.tar.gz
+        mode: get
+        region: "{{ aws_region }}"
+      become_user: nifi
+      when: not nifi_dl.stat.exists
+
+    - name: Unarchive NiFi if version dir missing
+      ansible.builtin.unarchive:
+        src: /opt/nifi-downloads/nifi.tar.gz
+        dest: /opt
+        remote_src: true
+        owner: nifi
+        group: nifi
+      when: not (ansible.builtin.stat is defined) or not (ansible.builtin.stat.stat is defined)
+
+  when: nifi_link.stat.exists and nifi_link.stat.islnk is defined and not nifi_link.stat.islnk
+
+- name: Deploy NiFi config (bootstrap, properties, logback)
+  ansible.builtin.include_tasks: main.yml
+  vars:
+    nifi_skip_download: true
+  when: false
+
+- name: Restart NiFi service and timer
+  ansible.builtin.systemd:
+    name: "nifi.{{ item }}"
+    state: restarted
+    daemon_reload: true
+  loop:
+    - service
+    - timer
+  when: nifi_maintenance_restart | default(true) | bool

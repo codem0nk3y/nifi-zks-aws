@@ -1,0 +1,44 @@
+# Core
+nifi.flow.configuration.file=./conf/flow.xml.gz
+nifi.flow.configuration.archive.enabled=true
+nifi.flow.configuration.archive.dir=./conf/archive/
+nifi.flow.configuration.archive.max.time=30 days
+nifi.flow.configuration.archive.max.storage=500 MB
+nifi.authorizer.configuration.file=./conf/authorizers.xml
+nifi.state.management.configuration.file=./conf/state-management.xml
+nifi.state.management.provider.local=local-provider
+nifi.state.management.provider.cluster=zk-provider
+nifi.state.management.embedded.zookeeper.start=false
+
+# Remote / Web
+nifi.remote.input.host={{ ansible_nodename }}
+nifi.remote.input.secure=true
+nifi.remote.input.socket.port=2177
+nifi.web.https.host={{ ansible_nodename }}
+nifi.web.https.port={{ web_port }}
+nifi.web.proxy.host={{ lb_dns }}:{{ web_port }}
+
+# Security (sensitive - no_log in task)
+nifi.sensitive.props.key={{ nifi_secret }}
+nifi.security.keystore=/opt/nifi-certificates/{{ ansible_nodename }}/node.p12
+nifi.security.keystoreType=pkcs12
+nifi.security.keystorePasswd={{ nifi_secret }}
+nifi.security.keyPasswd={{ nifi_secret }}
+nifi.security.truststore=/opt/nifi-certificates/ca/trust.jks
+nifi.security.truststoreType=jks
+nifi.security.truststorePasswd={{ nifi_secret }}
+nifi.security.user.authorizer=managed-authorizer
+
+# Cluster
+nifi.cluster.is.node=true
+nifi.cluster.node.address={{ ansible_nodename }}
+nifi.cluster.node.protocol.port=2171
+nifi.cluster.load.balance.host={{ ansible_nodename }}
+nifi.cluster.load.balance.port=2172
+nifi.zookeeper.connect.string={{ lb_dns }}:2173
+
+# Repos (defaults)
+nifi.database.directory=./database_repository
+nifi.flowfile.repository.directory=./flowfile_repository
+nifi.content.repository.directory.default=./content_repository
+nifi.provenance.repository.directory.default=./provenance_repository

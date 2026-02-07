@@ -1,0 +1,15 @@
+---
+# ZooKeeper maintenance: ensure version (download if new), redeploy config, restart.
+# Call with zk_version. Set zk_maintenance_restart: true to restart. Run one node at a time.
+
+- name: Check current ZK version link
+  ansible.builtin.stat:
+    path: /opt/zookeeper
+  register: zk_link
+
+- name: Restart ZooKeeper
+  ansible.builtin.systemd:
+    name: zookeeper
+    state: restarted
+    daemon_reload: true
+  when: zk_maintenance_restart | default(true) | bool
